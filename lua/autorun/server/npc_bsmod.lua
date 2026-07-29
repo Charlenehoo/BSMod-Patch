@@ -62,7 +62,7 @@ local function CloneNPCFrom(original)
     local clone = ents.Create(original:GetClass())
     if not IsValid(clone) then return nil end
 
-    clone:SetPos(original:GetPos())
+    clone:SetPos(original:GetPos() + Vector(0, 0, 50))
     clone:SetAngles(original:GetAngles())
     clone:SetModel(original:GetModel())
     clone:SetSkin(original:GetSkin())

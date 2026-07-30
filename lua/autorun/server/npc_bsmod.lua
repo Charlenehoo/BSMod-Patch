@@ -130,10 +130,7 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
 
             local ok = KMCheck(npc)
             if ok then
-                print("ok")
                 pendingReplace[npc] = true
-            else
-                print("fuck")
             end
         end
     end

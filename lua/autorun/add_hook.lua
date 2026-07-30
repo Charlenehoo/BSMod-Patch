@@ -1,3 +1,30 @@
+local function liftKMAnimAboveGround(kmAnim, filterEntities)
+    -- 找到 kmAnim 所有骨骼的最低 Z 坐标
+    local minZ = math.huge
+    for i = 0, kmAnim:GetBoneCount() - 1 do
+        local pos = kmAnim:GetBonePosition(i)
+        if pos and pos.z < minZ then
+            minZ = pos.z
+        end
+    end
+    if minZ == math.huge then return end
+
+    -- 从最低点上方略高处向下射线，找地面
+    local testOrigin = Vector(kmAnim:GetPos().x, kmAnim:GetPos().y, minZ)
+    local tr = util.TraceLine({
+        start  = testOrigin + Vector(0, 0, 20),
+        endpos = testOrigin - Vector(0, 0, 50),
+        filter = { kmAnim, unpack(filterEntities) },
+        mask   = MASK_PLAYERSOLID_BRUSHONLY
+    })
+
+    -- 如果地面高于最低点（说明有陷地），抬高 kmAnim
+    if tr.Hit and tr.HitPos.z > minZ then
+        local lift = tr.HitPos.z - minZ + 2 -- 留 2 单位缓冲
+        kmAnim:SetPos(kmAnim:GetPos() + Vector(0, 0, lift))
+    end
+end
+
 if SERVER then
     hook.Add("CreateEntityRagdoll", "BSModCreateEntityRagdoll-Patched", function(entity, ragdoll)
         -- Check if this entity has killmove animation data
@@ -5,6 +32,8 @@ if SERVER then
 
         -- Disable collision so player doesn't get stuck inside ragdoll
         ragdoll:SetCollisionGroup(COLLISION_GROUP_WEAPON)
+
+        liftKMAnimAboveGround(entity.kmAnim, { entity, ragdoll })
 
         -- Position all bones from the ANIMATION model (kmAnim has the correct death pose)
         for ragdollPhysObjID = 0, ragdoll:GetPhysicsObjectCount() - 1 do

@@ -1,5 +1,8 @@
 local pendingReplace = {}
 local stalkers = {}
+local STALKER_THRESHOLD = 1000
+local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
+local KM_THRESHOLD_SQR = 100 * 100
 
 local function injectPlayerStubs(npc)
     npc.inKillMove            = false
@@ -11,19 +14,10 @@ local function injectPlayerStubs(npc)
     npc.bsmod_was_crouching   = nil
     npc.bsmod_wep_hidden      = nil
 
-    -- Player 专有方法（NPC 没有的提供空实现）
-    npc.Crouching             = function(self) return self:IsCrouching() end
-    npc.ConCommand            = function() end
-    npc.Lock                  = function() end
-    npc.UnLock                = function() end
-    npc.HasGodMode            = function() return false end
-    npc.GodEnable             = function() end
-    npc.SetEyeAngles          = function() end
-    npc.SetFOV                = function(self, fov) self:SetFOV(fov) end
-    npc.DrawWorldModel        = function() end
-    npc.GetViewModel          = function() return nil end
-    npc.SetViewEntity         = function() end
-    npc.StripWeapons          = function() end
+    local origSetFOV          = npc.SetFOV
+    npc.SetFOV                = function(self, fov)
+        origSetFOV(self, fov)
+    end
 
     -- 核心修复：SetMoveType 覆盖（恢复时自动播放 idle）
     local origSetMoveType     = npc.SetMoveType
@@ -45,12 +39,40 @@ local function injectPlayerStubs(npc)
         end
     end
 
+    local origSetSchedule     = npc.SetSchedule
+    npc.SetSchedule           = function(self, schedule)
+        if npc._is_locked then return end
+        origSetSchedule(self, schedule)
+    end
+    npc.Lock                  = function()
+        npc:SetSchedule(SCHED_NPC_FREEZE)
+        npc._is_locked = true
+    end
+    npc.UnLock                = function()
+        npc._is_locked = nil
+        npc:SetCondition(COND.NPC_UNFREEZE)
+    end
+
     npc.PrintMessage          = function(_, message)
         print(message)
     end
 
+    -- Player 专有方法（NPC 没有的提供空实现）
+    npc.Crouching             = function(self) return self:IsCrouching() end
+    npc.ConCommand            = function() end
+
+    npc.HasGodMode            = function() return false end
+    npc.GodEnable             = function() end
+    npc.SetEyeAngles          = function() end
+    npc.DrawWorldModel        = function() end
+    npc.GetViewModel          = function() return nil end
+    npc.SetViewEntity         = function() end
+    npc.StripWeapons          = function() end
+
+
+
     -- 借用 Player 元表扩展
-    local plymeta             = FindMetaTable("Player")
+    local plymeta = FindMetaTable("Player")
     if plymeta then
         npc.HideWeaponForKillMove   = plymeta.HideWeaponForKillMove
         npc.ShowWeaponAfterKillMove = plymeta.ShowWeaponAfterKillMove
@@ -90,7 +112,7 @@ local function CloneNPCFrom(original)
 end
 
 hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, target, posType)
-    if IsValid(actor) and (actor:IsNPC() or actor:IsNextBot()) and actor:Health() > 0 then
+    if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
         if pendingReplace[actor] then
             local orig = actor
             pendingReplace[actor] = nil -- 清除标记，防止重复
@@ -148,44 +170,71 @@ local function isInViewCone(ply, target)
     return angle <= (fov / 2)
 end
 
+local function isBackClear(ply, Range)
+    local tr = util.TraceLine({
+        start = ply:GetPos(),
+        endpos = ply:GetPos() - ply:GetForward() * Range,
+        filter = ply
+    })
+
+    return not tr.Hit
+end
+
 hook.Add("Tick", "NPC_KillMove_Replace", function()
+    local backClearPlayers = {}
+
     for _, ply in ipairs(player.GetAll()) do
         if not ply:Alive() then continue end
+        backClearPlayers[ply] = isBackClear(ply, 50)
 
-        local npcs = ents.FindInSphere(ply:GetPos(), 1000)
+        local npcs = ents.FindInSphere(ply:GetPos(), STALKER_THRESHOLD)
         for _, npc in ipairs(npcs) do
-            if not npc:IsNPC() and not npc:IsNextBot() then continue end
+            if not npc:IsNPC() then continue end
 
-            if isInViewCone(ply, npc) then continue end
+            if isInViewCone(ply, npc) or not backClearPlayers[ply] then
+                continue
+            end
 
-            local tr = util.TraceLine({
-                start = ply:GetPos(),
-                endpos = ply:GetPos() - ply:GetForward() * 80,
-                filter = { ply, npc }
-            })
-
-            if tr.Hit then continue end
-            stalkers[npc] = ply
+            if not stalkers[npc] then
+                stalkers[npc] = ply
+            end
         end
     end
 
     local newStalker = {}
     for npc, ply in pairs(stalkers) do
-        if not IsValid(npc) or not IsValid(ply) then continue end
-
-        if isInViewCone(ply, npc) then
+        if not IsValid(npc) then
+            continue
+        end
+        if not IsValid(ply) then
             npc:ClearSchedule()
             continue
-        else
-            npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 80)
-            npc:SetSchedule(SCHED_FORCED_GO)
-            -- npc:SetSchedule(SCHED_FORCED_GO_RUN)
-            newStalker[npc] = ply
         end
 
-        if npc:GetPos():DistToSqr(ply:GetPos()) >= 10000 then continue end
+        local distSqr = npc:GetPos():DistToSqr(ply:GetPos())
 
-        if npc.inKillMove or pendingReplace[npc] then continue end
+        if not ply:Alive() or distSqr > STALKER_THRESHOLD_SQR then
+            npc:ClearSchedule()
+            continue
+        end
+
+        if isInViewCone(ply, npc) or not backClearPlayers[ply] then
+            npc:SetSchedule(SCHED_COMBAT_FACE)
+            continue
+        end
+
+        npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
+        -- npc:SetSchedule(SCHED_FORCED_GO)
+        npc:SetSchedule(SCHED_FORCED_GO_RUN)
+        local mul = 1.5
+        local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
+        npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
+
+        newStalker[npc] = ply
+
+        if distSqr >= KM_THRESHOLD_SQR or npc.inKillMove or pendingReplace[npc] then
+            continue
+        end
 
         if not npc.bsmod_injected then
             injectPlayerStubs(npc)

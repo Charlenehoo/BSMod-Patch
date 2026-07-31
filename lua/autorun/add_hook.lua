@@ -57,6 +57,8 @@ if SERVER then
                 timer.Simple(0.05, function()
                     if not IsValid(ragdollPhysObj) then return end
                     ragdollPhysObj:EnableMotion(true)
+                    ragdollPhysObj:SetVelocity(vector_origin)
+                    ragdollPhysObj:SetAngleVelocity(vector_origin)
                 end)
             end
         end

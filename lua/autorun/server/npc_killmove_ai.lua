@@ -21,24 +21,24 @@ local function injectPlayerStubs(npc)
     end
 
     -- 核心修复：SetMoveType 覆盖（恢复时自动播放 idle）
-    local origSetMoveType     = npc.SetMoveType
-    npc.SetMoveType           = function(self, movetype)
-        origSetMoveType(self, movetype)
-        if movetype == MOVETYPE_WALK then
-            local seq = self:LookupSequence("idle")
-            if not seq or seq < 0 then
-                seq = self:SelectWeightedSequence(ACT_IDLE)
-            end
-            if seq and seq >= 0 then
-                self:ResetSequence(seq)
-                self:ResetSequenceInfo()
-                self:SetCycle(0)
-            end
-            if self.IsNPC and self:IsNPC() then
-                self:SetNPCState(NPC_STATE_IDLE)
-            end
-        end
-    end
+    -- local origSetMoveType     = npc.SetMoveType
+    -- npc.SetMoveType           = function(self, movetype)
+    --     origSetMoveType(self, movetype)
+    --     if movetype == MOVETYPE_WALK then
+    --         local seq = self:LookupSequence("idle")
+    --         if not seq or seq < 0 then
+    --             seq = self:SelectWeightedSequence(ACT_IDLE)
+    --         end
+    --         if seq and seq >= 0 then
+    --             self:ResetSequence(seq)
+    --             self:ResetSequenceInfo()
+    --             self:SetCycle(0)
+    --         end
+    --         if self.IsNPC and self:IsNPC() then
+    --             self:SetNPCState(NPC_STATE_IDLE)
+    --         end
+    --     end
+    -- end
 
     local origSetSchedule     = npc.SetSchedule
     npc.SetSchedule           = function(self, schedule, password)

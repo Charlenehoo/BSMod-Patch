@@ -253,6 +253,10 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
 
+        if not npc._next_force_go_time then
+            npc._next_force_go_time = CurTime()
+        end
+
         if npc._next_force_go_time > CurTime() then
             npc._next_force_go_time = npc._next_force_go_time + 6
 

@@ -43,6 +43,10 @@ local function injectPlayerStubs(npc)
         end
     end
 
+    npc.PrintMessage          = function(_, message)
+        print(message)
+    end
+
     -- 借用 Player 元表扩展
     local plymeta             = FindMetaTable("Player")
     if plymeta then
@@ -65,10 +69,10 @@ local function CloneNPCFrom(original)
     clone:SetPos(original:GetPos() + Vector(0, 0, 50))
     clone:SetAngles(original:GetAngles())
     clone:SetModel(original:GetModel())
-    clone:SetSkin(original:GetSkin())
-    clone:SetColor(original:GetColor())
-    clone:SetMaterial(original:GetMaterial())
-    clone:SetRenderMode(original:GetRenderMode())
+    -- clone:SetSkin(original:GetSkin())
+    -- clone:SetColor(original:GetColor())
+    -- clone:SetMaterial(original:GetMaterial())
+    -- clone:SetRenderMode(original:GetRenderMode())
     clone:SetHealth(original:Health())
     clone:SetMaxHealth(original:GetMaxHealth())
 
@@ -95,7 +99,7 @@ hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, targ
             local orig = actor
             pendingReplace[actor] = nil -- 清除标记，防止重复
 
-            timer.Simple(3, function()
+            timer.Simple(6, function()
                 if not IsValid(orig) then return end
 
                 local clone = CloneNPCFrom(orig)

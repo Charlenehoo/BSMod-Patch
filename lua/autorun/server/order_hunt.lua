@@ -58,73 +58,26 @@ local function injectPlayerStubs(npc)
     end
 end
 
--- 记录等待替换的原始 NPC
-local pendingReplace = {}
-
--- 克隆 NPC（复制关键状态）
-local function CloneNPCFrom(original)
-    local clone = ents.Create(original:GetClass())
-    if not IsValid(clone) then return nil end
-
-    clone:SetPos(original:GetPos() + Vector(0, 0, 50))
-    clone:SetAngles(original:GetAngles())
-    clone:SetModel(original:GetModel())
-    -- clone:SetSkin(original:GetSkin())
-    -- clone:SetColor(original:GetColor())
-    -- clone:SetMaterial(original:GetMaterial())
-    -- clone:SetRenderMode(original:GetRenderMode())
-    clone:SetHealth(original:Health())
-    clone:SetMaxHealth(original:GetMaxHealth())
-
-    for _, bg in ipairs(original:GetBodyGroups()) do
-        clone:SetBodygroup(bg.id, original:GetBodygroup(bg.id))
-    end
-
-    clone:Spawn()
-    clone:Activate()
-
-    -- 复制武器
-    if IsValid(original:GetActiveWeapon()) then
-        clone:Give(original:GetActiveWeapon():GetClass())
-    end
-
-    return clone
-end
-
--- 核心：killmove 结束后用克隆体替换原始 NPC
--- 使用定时器延迟替换，避免干扰 BSMod 清理
-hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, target, posType)
-    if IsValid(actor) and (actor:IsNPC() or actor:IsNextBot()) and actor:Health() > 0 then
-        if pendingReplace[actor] then
-            local orig = actor
-            pendingReplace[actor] = nil -- 清除标记，防止重复
-
-            timer.Simple(6, function()
-                if not IsValid(orig) then return end
-
-                local clone = CloneNPCFrom(orig)
-                if IsValid(clone) then
-                    orig:Remove()
-                    -- 克隆体现在替代了原始 NPC，干净且无污染
-                end
-            end)
-        end
-    end
-end)
-
--- 清理：原始 NPC 被意外删除时取消替换
-hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
-    pendingReplace[ent] = nil
-end)
-
 -- 主循环（实际使用定时器更佳）
 hook.Add("Tick", "NPC_KillMove_Replace", function()
     for _, ply in ipairs(player.GetAll()) do
         if not ply:Alive() then continue end
 
-        local npcs = ents.FindInSphere(ply:GetPos(), 100)
+        local npcs = ents.FindInSphere(ply:GetPos(), 1000)
         for _, npc in ipairs(npcs) do
             if not npc:IsNPC() and not npc:IsNextBot() then continue end
+
+            -- local meleeWeapon = npc:Give("arc9_eft_melee_taran")
+            -- npc:SelectWeapon(meleeWeapon)
+            -- npc:CapabilitiesRemove(CAP_INNATE_RANGE_ATTACK1 + CAP_INNATE_RANGE_ATTACK2 + CAP_WEAPON_RANGE_ATTACK1 +
+            -- CAP_WEAPON_RANGE_ATTACK2)
+
+
+            npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 80)
+            -- npc:SetSchedule(SCHED_FORCED_GO)
+            npc:SetSchedule(SCHED_FORCED_GO_RUN)
+            -- npc:SetCondition(COND.TOO_FAR_TO_ATTACK)
+
             if npc.inKillMove or pendingReplace[npc] then continue end
 
             if not npc.bsmod_injected then

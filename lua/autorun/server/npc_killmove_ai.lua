@@ -3,6 +3,7 @@ local stalkers = {}
 local STALKER_THRESHOLD = 1000
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
+local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
 
 local function injectPlayerStubs(npc)
     npc.inKillMove            = false
@@ -40,17 +41,31 @@ local function injectPlayerStubs(npc)
     end
 
     local origSetSchedule     = npc.SetSchedule
-    npc.SetSchedule           = function(self, schedule)
-        if npc._is_locked then return end
+    npc.SetSchedule           = function(self, schedule, password)
+        if self._is_locked then
+            return
+        end
+        if self._is_controlled then
+            if password ~= MY_FUCKING_UNIQUE_PASSWORD then
+                return
+            end
+        end
+
         origSetSchedule(self, schedule)
     end
-    npc.Lock                  = function()
-        npc:SetSchedule(SCHED_NPC_FREEZE)
-        npc._is_locked = true
+    npc.Lock                  = function(self)
+        origSetSchedule(self, SCHED_NPC_FREEZE)
+        self._is_locked = true
     end
-    npc.UnLock                = function()
-        npc._is_locked = nil
-        npc:SetCondition(COND.NPC_UNFREEZE)
+    npc.UnLock                = function(self)
+        self._is_locked = nil
+        self:SetCondition(COND.NPC_UNFREEZE)
+    end
+    npc.Control               = function(self)
+        self._is_controlled = true
+    end
+    npc.Release               = function(self)
+        self._is_controlled = nil
     end
 
     npc.PrintMessage          = function(_, message)
@@ -135,6 +150,12 @@ hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
 
+local function isInFront(ply, target)
+    local forward = ply:GetForward()
+    local toTarget = (target:GetPos() - ply:EyePos()):GetNormalized()
+    return forward:Dot(toTarget) > 0 -- 夹角 < 90°
+end
+
 -- 检测一个目标是否在玩家视角的视野锥内
 -- @param ply Player 玩家实体
 -- @param target Vector 或 Entity 要检测的目标（坐标或实体）
@@ -174,7 +195,8 @@ local function isBackClear(ply, Range)
     local tr = util.TraceLine({
         start = ply:GetPos(),
         endpos = ply:GetPos() - ply:GetForward() * Range,
-        filter = ply
+        filter = ply,
+        mask = MASK_NPCSOLID_BRUSHONLY
     })
 
     return not tr.Hit
@@ -197,6 +219,11 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
 
             if not stalkers[npc] then
                 stalkers[npc] = ply
+                if not npc._stubs_injected then
+                    injectPlayerStubs(npc)
+                    npc._stubs_injected = true
+                end
+                npc:Control()
             end
         end
     end
@@ -207,26 +234,35 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
         if not IsValid(ply) then
-            npc:ClearSchedule()
+            npc:Release()
+            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
+                npc:ClearSchedule()
+            end
             continue
         end
 
         local distSqr = npc:GetPos():DistToSqr(ply:GetPos())
 
         if not ply:Alive() or distSqr > STALKER_THRESHOLD_SQR then
-            npc:ClearSchedule()
+            npc:Release()
+            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
+                npc:ClearSchedule()
+            end
             continue
         end
 
         if isInViewCone(ply, npc) or not backClearPlayers[ply] then
-            npc:SetSchedule(SCHED_COMBAT_FACE)
+            npc:Release()
+            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
+                npc:ClearSchedule()
+            end
             continue
         end
 
         npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
         -- npc:SetSchedule(SCHED_FORCED_GO)
-        npc:SetSchedule(SCHED_FORCED_GO_RUN)
-        local mul = 1.5
+        npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
+        local mul = 1.25
         local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
         npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
 
@@ -236,13 +272,9 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
 
-        if not npc.bsmod_injected then
-            injectPlayerStubs(npc)
-            npc.bsmod_injected = true
-        end
-
         local ok = KMCheck(npc)
         if ok then
+            npc:Release()
             pendingReplace[npc] = true
         end
     end

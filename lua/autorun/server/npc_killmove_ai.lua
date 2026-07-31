@@ -1,6 +1,6 @@
 local pendingReplace = {}
 local stalkers = {}
-local STALKER_THRESHOLD = 1000
+local STALKER_THRESHOLD = 700
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
 local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
@@ -150,12 +150,6 @@ hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
 
-local function isInFront(ply, target)
-    local forward = ply:GetForward()
-    local toTarget = (target:GetPos() - ply:EyePos()):GetNormalized()
-    return forward:Dot(toTarget) > 0 -- 夹角 < 90°
-end
-
 -- 检测一个目标是否在玩家视角的视野锥内
 -- @param ply Player 玩家实体
 -- @param target Vector 或 Entity 要检测的目标（坐标或实体）
@@ -168,7 +162,7 @@ local function isInViewCone(ply, target)
     -- 1. 获取目标位置：如果传入的是实体，则使用实体的位置；否则假定传入的是Vector
     local targetPos
     if IsValid(target) then
-        targetPos = target:GetPos()
+        targetPos = target:WorldSpaceCenter()
     elseif type(target) == "Vector" then
         targetPos = target
     else
@@ -188,7 +182,7 @@ local function isInViewCone(ply, target)
 
     -- 5. 判断该夹角是否小于等于视野角度的一半
     -- 注意：FOV通常指整个视野的角度范围（如90度），因此视野锥的半角为 FOV/2
-    return angle <= (fov / 2)
+    return angle <= fov * 0.7
 end
 
 local function isBackClear(ply, Range)
@@ -259,12 +253,19 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
 
-        npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
-        -- npc:SetSchedule(SCHED_FORCED_GO)
-        npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
-        local mul = 1.25
-        local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
-        npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
+        if npc._next_force_go_time > CurTime() then
+            npc._next_force_go_time = npc._next_force_go_time + 6
+
+            npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
+            if npc:GetCurrentSchedule() ~= SCHED_FORCED_GO_RUN then
+                -- npc:SetSchedule(SCHED_FORCED_GO, MY_FUCKING_UNIQUE_PASSWORD)
+                npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
+            end
+        end
+
+        -- local mul = 1.25
+        -- local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
+        -- npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
 
         newStalker[npc] = ply
 

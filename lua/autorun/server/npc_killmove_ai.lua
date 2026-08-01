@@ -88,35 +88,6 @@ local function injectPlayerStubs(npc)
     end
 end
 
--- local function CloneNPCFrom(original)
---     local clone = ents.Create(original:GetClass())
---     if not IsValid(clone) then return nil end
-
---     clone:SetPos(original:GetPos() + Vector(0, 0, 50))
---     clone:SetAngles(original:GetAngles())
---     clone:SetModel(original:GetModel())
---     -- clone:SetSkin(original:GetSkin())
---     -- clone:SetColor(original:GetColor())
---     -- clone:SetMaterial(original:GetMaterial())
---     -- clone:SetRenderMode(original:GetRenderMode())
---     clone:SetHealth(original:Health())
---     clone:SetMaxHealth(original:GetMaxHealth())
-
---     for _, bg in ipairs(original:GetBodyGroups()) do
---         clone:SetBodygroup(bg.id, original:GetBodygroup(bg.id))
---     end
-
---     clone:Spawn()
---     clone:Activate()
-
---     -- 复制武器
---     if IsValid(original:GetActiveWeapon()) then
---         clone:Give(original:GetActiveWeapon():GetClass())
---     end
-
---     return clone
--- end
-
 hook.Add("BSMod_KillMoveEnded", "RestoreMoveTypeAfterKillmove", function(actor, target, posType)
     if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
         if actor:GetMoveType() == MOVETYPE_WALK then

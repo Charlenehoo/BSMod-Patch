@@ -22,12 +22,8 @@ local function injectPlayerStubs(npc)
 
     local origSetMoveType     = npc.SetMoveType
     npc.SetMoveType           = function(self, moveType)
-        print("SetMoveType called with moveType: " .. tostring(moveType))
-        if moveType == MOVETYPE_WALK then
-            origSetMoveType(self, MOVETYPE_STEP)
-        else
-            origSetMoveType(self, moveType)
-        end
+        if moveType == MOVETYPE_WALK then moveType = MOVETYPE_STEP end
+        origSetMoveType(self, moveType)
     end
 
     local origSetSchedule     = npc.SetSchedule

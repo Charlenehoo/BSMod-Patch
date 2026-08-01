@@ -1,33 +1,21 @@
-local pendingReplace = {}
 local stalkers = {}
 local STALKER_THRESHOLD = 800
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
 local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
 
-local function injectPlayerStubs(npc)
-    npc.inKillMove            = false
-    npc.prevTargetBSMod       = nil
-    npc.prevWeaponBSMod       = nil
-    npc.prevGodModeBSMod      = nil
-    npc.prevMaterialBSMod     = nil
-    npc.bsmod_km_original_pos = nil
-    npc.bsmod_was_crouching   = nil
-    npc.bsmod_wep_hidden      = nil
-
-    local origSetFOV          = npc.SetFOV
-    npc.SetFOV                = function(self, fov)
-        origSetFOV(self, fov)
+local npcMeta = FindMetaTable("NPC")
+if npcMeta then
+    local origSetMoveType = npcMeta.SetMoveType
+    npcMeta.SetMoveType   = function(self, moveType)
+        if moveType == MOVETYPE_WALK then
+            moveType = MOVETYPE_STEP
+        end
+        return origSetMoveType(self, moveType)
     end
 
-    local origSetMoveType     = npc.SetMoveType
-    npc.SetMoveType           = function(self, moveType)
-        if moveType == MOVETYPE_WALK then moveType = MOVETYPE_STEP end
-        origSetMoveType(self, moveType)
-    end
-
-    local origSetSchedule     = npc.SetSchedule
-    npc.SetSchedule           = function(self, schedule, password)
+    local origSetSchedule = npcMeta.SetSchedule
+    npcMeta.SetSchedule   = function(self, schedule, password)
         if self._is_locked then
             return
         end
@@ -40,30 +28,43 @@ local function injectPlayerStubs(npc)
         origSetSchedule(self, schedule)
     end
 
-    npc.Lock                  = function(self)
+    npcMeta.Lock          = function(self)
         origSetSchedule(self, SCHED_NPC_FREEZE)
         self._is_locked = true
     end
 
-    npc.UnLock                = function(self)
+    npcMeta.UnLock        = function(self)
         self._is_locked = nil
         self:SetCondition(COND.NPC_UNFREEZE)
     end
 
-    npc.Control               = function(self)
+    npcMeta.Control       = function(self)
         self._is_controlled = true
     end
 
-    npc.Release               = function(self)
+    npcMeta.Release       = function(self)
         self._is_controlled = nil
     end
+
+    npcMeta.Crouching     = function(self)
+        return self:IsCrouching()
+    end
+end
+
+local function injectPlayerStubs(npc)
+    npc.inKillMove            = false
+    npc.prevTargetBSMod       = nil
+    npc.prevWeaponBSMod       = nil
+    npc.prevGodModeBSMod      = nil
+    npc.prevMaterialBSMod     = nil
+    npc.bsmod_km_original_pos = nil
+    npc.bsmod_was_crouching   = nil
+    npc.bsmod_wep_hidden      = nil
 
     npc.PrintMessage          = function(_, message)
         print(message)
     end
 
-    -- Player 专有方法（NPC 没有的提供空实现）
-    npc.Crouching             = function(self) return self:IsCrouching() end
     npc.ConCommand            = function() end
     npc.HasGodMode            = function() return false end
     npc.GodEnable             = function() end
@@ -73,7 +74,6 @@ local function injectPlayerStubs(npc)
     npc.SetViewEntity         = function() end
     npc.StripWeapons          = function() end
 
-    -- 借用 Player 元表扩展
     local plymeta             = FindMetaTable("Player")
     if plymeta then
         npc.HideWeaponForKillMove   = plymeta.HideWeaponForKillMove
@@ -113,27 +113,15 @@ end
 --     return clone
 -- end
 
--- hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, target, posType)
---     if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
---         if pendingReplace[actor] then
---             local orig = actor
---             pendingReplace[actor] = nil -- 清除标记，防止重复
-
---             timer.Simple(6, function()
---                 if not IsValid(orig) then return end
-
---                 local clone = CloneNPCFrom(orig)
---                 if IsValid(clone) then
---                     orig:Remove()
---                     -- 克隆体现在替代了原始 NPC，干净且无污染
---                 end
---             end)
---         end
---     end
--- end)
+hook.Add("BSMod_KillMoveEnded", "RestoreMoveTypeAfterKillmove", function(actor, target, posType)
+    if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
+        if actor:GetMoveType() == MOVETYPE_WALK then
+            actor:SetMoveType(MOVETYPE_STEP)
+        end
+    end
+end)
 
 hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
-    pendingReplace[ent] = nil
     stalkers[ent] = nil
 end)
 
@@ -194,16 +182,17 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         for _, npc in ipairs(npcs) do
             if not npc:IsNPC() then continue end
 
+            if not npc._stubs_injected then
+                injectPlayerStubs(npc)
+                npc._stubs_injected = true
+            end
+
             if isInViewCone(ply, npc) or not backClearPlayers[ply] then
                 continue
             end
 
             if not stalkers[npc] then
                 stalkers[npc] = ply
-                if not npc._stubs_injected then
-                    injectPlayerStubs(npc)
-                    npc._stubs_injected = true
-                end
                 npc:Control()
             end
         end

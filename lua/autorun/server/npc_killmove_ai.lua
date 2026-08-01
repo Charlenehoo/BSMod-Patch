@@ -4,50 +4,18 @@ local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
 local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
 
-local npcMeta = FindMetaTable("NPC")
-if npcMeta then
-    local origSetMoveType = npcMeta.SetMoveType
-    npcMeta.SetMoveType   = function(self, moveType)
-        if moveType == MOVETYPE_WALK then
-            moveType = MOVETYPE_STEP
-        end
-        return origSetMoveType(self, moveType)
-    end
+local entityMeta = FindMetaTable("Entity")
+if entityMeta then
+    local origSetMoveType = entityMeta.SetMoveType
+    local npcMeta         = FindMetaTable("NPC")
 
-    local origSetSchedule = npcMeta.SetSchedule
-    npcMeta.SetSchedule   = function(self, schedule, password)
-        if self._is_locked then
-            return
-        end
-        if self._is_controlled then
-            if password ~= MY_FUCKING_UNIQUE_PASSWORD then
-                return
+    if origSetMoveType and npcMeta then
+        npcMeta.SetMoveType = function(self, moveType)
+            if moveType == MOVETYPE_WALK then
+                moveType = MOVETYPE_STEP
             end
+            return origSetMoveType(self, moveType)
         end
-
-        origSetSchedule(self, schedule)
-    end
-
-    npcMeta.Lock          = function(self)
-        origSetSchedule(self, SCHED_NPC_FREEZE)
-        self._is_locked = true
-    end
-
-    npcMeta.UnLock        = function(self)
-        self._is_locked = nil
-        self:SetCondition(COND.NPC_UNFREEZE)
-    end
-
-    npcMeta.Control       = function(self)
-        self._is_controlled = true
-    end
-
-    npcMeta.Release       = function(self)
-        self._is_controlled = nil
-    end
-
-    npcMeta.Crouching     = function(self)
-        return self:IsCrouching()
     end
 end
 
@@ -60,6 +28,42 @@ local function injectPlayerStubs(npc)
     npc.bsmod_km_original_pos = nil
     npc.bsmod_was_crouching   = nil
     npc.bsmod_wep_hidden      = nil
+
+    local origSetSchedule     = npc.SetSchedule
+    npc.SetSchedule           = function(self, schedule, password)
+        if self._is_locked then
+            return
+        end
+        if self._is_controlled then
+            if password ~= MY_FUCKING_UNIQUE_PASSWORD then
+                return
+            end
+        end
+
+        origSetSchedule(self, schedule)
+    end
+
+    npc.Lock                  = function(self)
+        origSetSchedule(self, SCHED_NPC_FREEZE)
+        self._is_locked = true
+    end
+
+    npc.UnLock                = function(self)
+        self._is_locked = nil
+        self:SetCondition(COND.NPC_UNFREEZE)
+    end
+
+    npc.Control               = function(self)
+        self._is_controlled = true
+    end
+
+    npc.Release               = function(self)
+        self._is_controlled = nil
+    end
+
+    npc.Crouching             = function(self)
+        return self:IsCrouching()
+    end
 
     npc.PrintMessage          = function(_, message)
         print(message)

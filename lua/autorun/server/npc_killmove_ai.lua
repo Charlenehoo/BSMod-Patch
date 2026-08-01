@@ -88,14 +88,6 @@ local function injectPlayerStubs(npc)
     end
 end
 
-hook.Add("BSMod_KillMoveEnded", "RestoreMoveTypeAfterKillmove", function(actor, target, posType)
-    if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
-        if actor:GetMoveType() == MOVETYPE_WALK then
-            actor:SetMoveType(MOVETYPE_STEP)
-        end
-    end
-end)
-
 hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
@@ -173,7 +165,9 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         end
     end
 
-    local newStalker = {}
+    local activeStalkers = {}
+    local kmCandidates   = {}
+
     for npc, ply in pairs(stalkers) do
         if not IsValid(npc) then
             continue
@@ -198,6 +192,10 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
 
+        if distSqr < KM_THRESHOLD_SQR and not npc.inKillMove then
+            table.insert(kmCandidates, npc)
+        end
+
         if isInViewCone(ply, npc) or not backClearPlayers[ply] then
             npc:Release()
             if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
@@ -213,21 +211,20 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
         -- end
 
-        -- local mul = 1.25
-        -- local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
-        -- npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
+        local mul = 1.25
+        local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
+        npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
 
-        newStalker[npc] = ply
+        activeStalkers[npc] = ply
+    end
 
-        if distSqr >= KM_THRESHOLD_SQR or npc.inKillMove then
-            continue
-        end
-
+    for _, npc in ipairs(kmCandidates) do
         local ok = KMCheck(npc)
         if ok then
             npc:Release()
-            newStalker[npc] = nil
+            activeStalkers[npc] = nil
         end
     end
-    stalkers = newStalker
+
+    stalkers = activeStalkers
 end)

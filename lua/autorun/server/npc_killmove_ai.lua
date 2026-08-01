@@ -23,10 +23,11 @@ local function injectPlayerStubs(npc)
     local origSetMoveType     = npc.SetMoveType
     npc.SetMoveType           = function(self, moveType)
         print("SetMoveType called with moveType: " .. tostring(moveType))
-        if moveType == 2 then
-            origSetMoveType(self, 3)
+        if moveType == MOVETYPE_WALK then
+            origSetMoveType(self, MOVETYPE_STEP)
+        else
+            origSetMoveType(self, moveType)
         end
-        origSetMoveType(self, moveType)
     end
 
     local origSetSchedule     = npc.SetSchedule
@@ -42,17 +43,21 @@ local function injectPlayerStubs(npc)
 
         origSetSchedule(self, schedule)
     end
+
     npc.Lock                  = function(self)
         origSetSchedule(self, SCHED_NPC_FREEZE)
         self._is_locked = true
     end
+
     npc.UnLock                = function(self)
         self._is_locked = nil
         self:SetCondition(COND.NPC_UNFREEZE)
     end
+
     npc.Control               = function(self)
         self._is_controlled = true
     end
+
     npc.Release               = function(self)
         self._is_controlled = nil
     end

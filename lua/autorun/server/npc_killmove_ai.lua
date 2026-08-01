@@ -205,7 +205,7 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
 
-        npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
+        npc:SetLastPosition(ply:GetPos() - ply:GetForward() * 50)
         -- if npc:GetCurrentSchedule() ~= SCHED_FORCED_GO_RUN then
         -- npc:SetSchedule(SCHED_FORCED_GO, MY_FUCKING_UNIQUE_PASSWORD)
         npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)

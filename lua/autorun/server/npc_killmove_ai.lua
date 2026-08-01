@@ -1,6 +1,6 @@
 local pendingReplace = {}
 local stalkers = {}
-local STALKER_THRESHOLD = 700
+local STALKER_THRESHOLD = 800
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
 local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
@@ -20,25 +20,14 @@ local function injectPlayerStubs(npc)
         origSetFOV(self, fov)
     end
 
-    -- 核心修复：SetMoveType 覆盖（恢复时自动播放 idle）
-    -- local origSetMoveType     = npc.SetMoveType
-    -- npc.SetMoveType           = function(self, movetype)
-    --     origSetMoveType(self, movetype)
-    --     if movetype == MOVETYPE_WALK then
-    --         local seq = self:LookupSequence("idle")
-    --         if not seq or seq < 0 then
-    --             seq = self:SelectWeightedSequence(ACT_IDLE)
-    --         end
-    --         if seq and seq >= 0 then
-    --             self:ResetSequence(seq)
-    --             self:ResetSequenceInfo()
-    --             self:SetCycle(0)
-    --         end
-    --         if self.IsNPC and self:IsNPC() then
-    --             self:SetNPCState(NPC_STATE_IDLE)
-    --         end
-    --     end
-    -- end
+    local origSetMoveType     = npc.SetMoveType
+    npc.SetMoveType           = function(self, moveType)
+        print("SetMoveType called with moveType: " .. tostring(moveType))
+        if moveType == 2 then
+            origSetMoveType(self, 3)
+        end
+        origSetMoveType(self, moveType)
+    end
 
     local origSetSchedule     = npc.SetSchedule
     npc.SetSchedule           = function(self, schedule, password)
@@ -75,7 +64,6 @@ local function injectPlayerStubs(npc)
     -- Player 专有方法（NPC 没有的提供空实现）
     npc.Crouching             = function(self) return self:IsCrouching() end
     npc.ConCommand            = function() end
-
     npc.HasGodMode            = function() return false end
     npc.GodEnable             = function() end
     npc.SetEyeAngles          = function() end
@@ -84,10 +72,8 @@ local function injectPlayerStubs(npc)
     npc.SetViewEntity         = function() end
     npc.StripWeapons          = function() end
 
-
-
     -- 借用 Player 元表扩展
-    local plymeta = FindMetaTable("Player")
+    local plymeta             = FindMetaTable("Player")
     if plymeta then
         npc.HideWeaponForKillMove   = plymeta.HideWeaponForKillMove
         npc.ShowWeaponAfterKillMove = plymeta.ShowWeaponAfterKillMove
@@ -97,53 +83,53 @@ local function injectPlayerStubs(npc)
     end
 end
 
-local function CloneNPCFrom(original)
-    local clone = ents.Create(original:GetClass())
-    if not IsValid(clone) then return nil end
+-- local function CloneNPCFrom(original)
+--     local clone = ents.Create(original:GetClass())
+--     if not IsValid(clone) then return nil end
 
-    clone:SetPos(original:GetPos() + Vector(0, 0, 50))
-    clone:SetAngles(original:GetAngles())
-    clone:SetModel(original:GetModel())
-    -- clone:SetSkin(original:GetSkin())
-    -- clone:SetColor(original:GetColor())
-    -- clone:SetMaterial(original:GetMaterial())
-    -- clone:SetRenderMode(original:GetRenderMode())
-    clone:SetHealth(original:Health())
-    clone:SetMaxHealth(original:GetMaxHealth())
+--     clone:SetPos(original:GetPos() + Vector(0, 0, 50))
+--     clone:SetAngles(original:GetAngles())
+--     clone:SetModel(original:GetModel())
+--     -- clone:SetSkin(original:GetSkin())
+--     -- clone:SetColor(original:GetColor())
+--     -- clone:SetMaterial(original:GetMaterial())
+--     -- clone:SetRenderMode(original:GetRenderMode())
+--     clone:SetHealth(original:Health())
+--     clone:SetMaxHealth(original:GetMaxHealth())
 
-    for _, bg in ipairs(original:GetBodyGroups()) do
-        clone:SetBodygroup(bg.id, original:GetBodygroup(bg.id))
-    end
+--     for _, bg in ipairs(original:GetBodyGroups()) do
+--         clone:SetBodygroup(bg.id, original:GetBodygroup(bg.id))
+--     end
 
-    clone:Spawn()
-    clone:Activate()
+--     clone:Spawn()
+--     clone:Activate()
 
-    -- 复制武器
-    if IsValid(original:GetActiveWeapon()) then
-        clone:Give(original:GetActiveWeapon():GetClass())
-    end
+--     -- 复制武器
+--     if IsValid(original:GetActiveWeapon()) then
+--         clone:Give(original:GetActiveWeapon():GetClass())
+--     end
 
-    return clone
-end
+--     return clone
+-- end
 
-hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, target, posType)
-    if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
-        if pendingReplace[actor] then
-            local orig = actor
-            pendingReplace[actor] = nil -- 清除标记，防止重复
+-- hook.Add("BSMod_KillMoveEnded", "NPC_ReplaceAfterKillmove", function(actor, target, posType)
+--     if IsValid(actor) and actor:IsNPC() and actor:Health() > 0 then
+--         if pendingReplace[actor] then
+--             local orig = actor
+--             pendingReplace[actor] = nil -- 清除标记，防止重复
 
-            timer.Simple(6, function()
-                if not IsValid(orig) then return end
+--             timer.Simple(6, function()
+--                 if not IsValid(orig) then return end
 
-                local clone = CloneNPCFrom(orig)
-                if IsValid(clone) then
-                    orig:Remove()
-                    -- 克隆体现在替代了原始 NPC，干净且无污染
-                end
-            end)
-        end
-    end
-end)
+--                 local clone = CloneNPCFrom(orig)
+--                 if IsValid(clone) then
+--                     orig:Remove()
+--                     -- 克隆体现在替代了原始 NPC，干净且无污染
+--                 end
+--             end)
+--         end
+--     end
+-- end)
 
 hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     pendingReplace[ent] = nil
@@ -230,7 +216,8 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         if not IsValid(ply) then
             npc:Release()
             if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                npc:ClearSchedule()
+                -- npc:ClearSchedule()
+                npc:SetSchedule(SCHED_FAIL)
             end
             continue
         end
@@ -240,7 +227,8 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         if not ply:Alive() or distSqr > STALKER_THRESHOLD_SQR then
             npc:Release()
             if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                npc:ClearSchedule()
+                -- npc:ClearSchedule()
+                npc:SetSchedule(SCHED_FAIL)
             end
             continue
         end
@@ -248,24 +236,17 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
         if isInViewCone(ply, npc) or not backClearPlayers[ply] then
             npc:Release()
             if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                npc:ClearSchedule()
+                -- npc:ClearSchedule()
+                npc:SetSchedule(SCHED_FAIL)
             end
             continue
         end
 
-        if not npc._next_force_go_time then
-            npc._next_force_go_time = CurTime()
-        end
-
-        if npc._next_force_go_time > CurTime() then
-            npc._next_force_go_time = npc._next_force_go_time + 6
-
-            npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
-            if npc:GetCurrentSchedule() ~= SCHED_FORCED_GO_RUN then
-                -- npc:SetSchedule(SCHED_FORCED_GO, MY_FUCKING_UNIQUE_PASSWORD)
-                npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
-            end
-        end
+        npc:SetSaveValue("m_vecLastPosition", ply:GetPos() - ply:GetForward() * 50)
+        -- if npc:GetCurrentSchedule() ~= SCHED_FORCED_GO_RUN then
+        -- npc:SetSchedule(SCHED_FORCED_GO, MY_FUCKING_UNIQUE_PASSWORD)
+        npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
+        -- end
 
         -- local mul = 1.25
         -- local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
@@ -273,14 +254,14 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
 
         newStalker[npc] = ply
 
-        if distSqr >= KM_THRESHOLD_SQR or npc.inKillMove or pendingReplace[npc] then
+        if distSqr >= KM_THRESHOLD_SQR or npc.inKillMove then
             continue
         end
 
         local ok = KMCheck(npc)
         if ok then
             npc:Release()
-            pendingReplace[npc] = true
+            newStalker[npc] = nil
         end
     end
     stalkers = newStalker

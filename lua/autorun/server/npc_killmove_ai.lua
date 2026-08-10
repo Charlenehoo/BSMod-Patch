@@ -2,7 +2,7 @@ local stalkers = {}
 local STALKER_THRESHOLD = 800
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
-local MY_FUCKING_UNIQUE_PASSWORD = "DJFLIDSAJFILASDGFJHOIASDHGOIDS"
+local MY_FUCKING_UNIQUE_PASSWORD = "123"
 
 local entityMeta = FindMetaTable("Entity")
 if entityMeta then
@@ -20,6 +20,7 @@ if entityMeta then
 end
 
 local function injectPlayerStubs(npc)
+    -- BSMod 字段
     npc.inKillMove            = false
     npc.prevTargetBSMod       = nil
     npc.prevWeaponBSMod       = nil
@@ -29,8 +30,19 @@ local function injectPlayerStubs(npc)
     npc.bsmod_was_crouching   = nil
     npc.bsmod_wep_hidden      = nil
 
-    local origSetSchedule     = npc.SetSchedule
-    npc.SetSchedule           = function(self, schedule, password)
+    -- BSMod 方法
+    local plymeta             = FindMetaTable("Player")
+    if plymeta then
+        npc.HideWeaponForKillMove   = plymeta.HideWeaponForKillMove
+        npc.ShowWeaponAfterKillMove = plymeta.ShowWeaponAfterKillMove
+        npc.DoKMEffects             = plymeta.DoKMEffects
+        npc.KillMove                = plymeta.KillMove
+        npc.PlayKillMoveAnimations  = plymeta.PlayKillMoveAnimations
+    end
+
+    -- 假玩家方法
+    local origSetSchedule = npc.SetSchedule
+    npc.SetSchedule       = function(self, schedule, password)
         if self._is_locked then
             return
         end
@@ -43,59 +55,46 @@ local function injectPlayerStubs(npc)
         origSetSchedule(self, schedule)
     end
 
-    npc.Lock                  = function(self)
+    npc.Lock              = function(self)
         origSetSchedule(self, SCHED_NPC_FREEZE)
         self._is_locked = true
     end
 
-    npc.UnLock                = function(self)
+    npc.UnLock            = function(self)
         self._is_locked = nil
         self:SetCondition(COND.NPC_UNFREEZE)
     end
 
-    npc.Control               = function(self)
+    npc.Control           = function(self)
         self._is_controlled = true
     end
 
-    npc.Release               = function(self)
+    npc.Release           = function(self)
         self._is_controlled = nil
     end
 
-    npc.Crouching             = function(self)
+    npc.Crouching         = function(self)
         return self:IsCrouching()
     end
 
-    npc.PrintMessage          = function(_, message)
+    npc.PrintMessage      = function(_, message)
         print(message)
     end
 
-    npc.ConCommand            = function() end
-    npc.HasGodMode            = function() return false end
-    npc.GodEnable             = function() end
-    npc.SetEyeAngles          = function() end
-    npc.DrawWorldModel        = function() end
-    npc.GetViewModel          = function() return nil end
-    npc.SetViewEntity         = function() end
-    npc.StripWeapons          = function() end
-
-    local plymeta             = FindMetaTable("Player")
-    if plymeta then
-        npc.HideWeaponForKillMove   = plymeta.HideWeaponForKillMove
-        npc.ShowWeaponAfterKillMove = plymeta.ShowWeaponAfterKillMove
-        npc.DoKMEffects             = plymeta.DoKMEffects
-        npc.KillMove                = plymeta.KillMove
-        npc.PlayKillMoveAnimations  = plymeta.PlayKillMoveAnimations
-    end
+    npc.ConCommand        = function() end
+    npc.HasGodMode        = function() return false end
+    npc.GodEnable         = function() end
+    npc.SetEyeAngles      = function() end
+    npc.DrawWorldModel    = function() end
+    npc.GetViewModel      = function() return nil end
+    npc.SetViewEntity     = function() end
+    npc.StripWeapons      = function() end
 end
 
 hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
 
--- 检测一个目标是否在玩家视角的视野锥内
--- @param ply Player 玩家实体
--- @param target Vector 或 Entity 要检测的目标（坐标或实体）
--- @return boolean 目标是否在玩家的视野锥内
 local function isInViewCone(ply, target)
     if not IsValid(ply) then
         return false
@@ -127,23 +126,18 @@ local function isInViewCone(ply, target)
     return angle <= fov * 0.7
 end
 
-local function isBackClear(ply, Range)
-    local tr = util.TraceLine({
-        start = ply:GetPos(),
-        endpos = ply:GetPos() - ply:GetForward() * Range,
-        filter = ply,
-        mask = MASK_NPCSOLID_BRUSHONLY
-    })
-
-    return not tr.Hit
+local function clearNPC(npc)
+    npc.bsmod_vision_lost_start = nil
+    npc:Release()
+    if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
+        -- npc:ClearSchedule()
+        npc:SetSchedule(SCHED_FAIL)
+    end
 end
 
 hook.Add("Tick", "NPC_KillMove_Replace", function()
-    local backClearPlayers = {}
-
     for _, ply in ipairs(player.GetAll()) do
         if not ply:Alive() then continue end
-        backClearPlayers[ply] = isBackClear(ply, 50)
 
         local npcs = ents.FindInSphere(ply:GetPos(), STALKER_THRESHOLD)
         for _, npc in ipairs(npcs) do
@@ -154,9 +148,8 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
                 npc._stubs_injected = true
             end
 
-            if isInViewCone(ply, npc) or not backClearPlayers[ply] then
-                continue
-            end
+            if isInViewCone(ply, npc) then continue end
+            if not npc:Visible(ply) then continue end
 
             if not stalkers[npc] then
                 stalkers[npc] = ply
@@ -173,55 +166,48 @@ hook.Add("Tick", "NPC_KillMove_Replace", function()
             continue
         end
         if not IsValid(ply) then
-            npc:Release()
-            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                -- npc:ClearSchedule()
-                npc:SetSchedule(SCHED_FAIL)
-            end
+            clearNPC(npc)
             continue
         end
 
         local distSqr = npc:GetPos():DistToSqr(ply:GetPos())
 
         if not ply:Alive() or distSqr > STALKER_THRESHOLD_SQR then
-            npc:Release()
-            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                -- npc:ClearSchedule()
-                npc:SetSchedule(SCHED_FAIL)
-            end
+            clearNPC(npc)
             continue
         end
+
+        local condition_ok = (not isInViewCone(ply, npc)) and npc:Visible(ply)
+        if not condition_ok then
+            if not npc.bsmod_vision_lost_start then
+                npc.bsmod_vision_lost_start = CurTime() -- 开始计时
+            end
+
+            if CurTime() - npc.bsmod_vision_lost_start > 0.3 then -- 超时，真的放弃
+                clearNPC(npc)
+                continue
+            end
+        else
+            npc.bsmod_vision_lost_start = nil -- 条件恢复，清零计时
+        end
+
+        npc:SetLastPosition(ply:GetPos() - ply:GetForward() * 50)
+        npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
+
+        -- local mul = 1.25
+        -- local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
+        -- npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
 
         if distSqr < KM_THRESHOLD_SQR and not npc.inKillMove then
             table.insert(kmCandidates, npc)
         end
-
-        if isInViewCone(ply, npc) or not backClearPlayers[ply] then
-            npc:Release()
-            if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-                -- npc:ClearSchedule()
-                npc:SetSchedule(SCHED_FAIL)
-            end
-            continue
-        end
-
-        npc:SetLastPosition(ply:GetPos() - ply:GetForward() * 50)
-        -- if npc:GetCurrentSchedule() ~= SCHED_FORCED_GO_RUN then
-        -- npc:SetSchedule(SCHED_FORCED_GO, MY_FUCKING_UNIQUE_PASSWORD)
-        npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
-        -- end
-
-        local mul = 1.25
-        local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
-        npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
-
         activeStalkers[npc] = ply
     end
 
     for _, npc in ipairs(kmCandidates) do
         local ok = KMCheck(npc)
         if ok then
-            npc:Release()
+            clearNPC(npc)
             activeStalkers[npc] = nil
         end
     end

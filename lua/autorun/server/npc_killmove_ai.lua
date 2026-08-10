@@ -1,22 +1,25 @@
-local stalkers = {}
 local STALKER_THRESHOLD = 800
 local STALKER_THRESHOLD_SQR = STALKER_THRESHOLD * STALKER_THRESHOLD
 local KM_THRESHOLD_SQR = 100 * 100
-local MY_FUCKING_UNIQUE_PASSWORD = "123"
+local COOLDOWN_DURATION = 3
+local STALKING_FAILURE_TOLERANCE = 0.3
+
+local MY_FUCKING_UNIQUE_PASSWORD = "MY_FUCKING_UNIQUE_PASSWORD"
 
 local entityMeta = FindMetaTable("Entity")
-if entityMeta then
-    local origSetMoveType = entityMeta.SetMoveType
-    local npcMeta         = FindMetaTable("NPC")
+if not entityMeta then return end
 
-    if origSetMoveType and npcMeta then
-        npcMeta.SetMoveType = function(self, moveType)
-            if moveType == MOVETYPE_WALK then
-                moveType = MOVETYPE_STEP
-            end
-            return origSetMoveType(self, moveType)
-        end
+local origSetMoveType = entityMeta.SetMoveType
+if not origSetMoveType then return end
+
+local npcMeta = FindMetaTable("NPC")
+if not npcMeta then return end
+
+npcMeta.SetMoveType = function(self, moveType)
+    if moveType == MOVETYPE_WALK then
+        moveType = MOVETYPE_STEP
     end
+    return origSetMoveType(self, moveType)
 end
 
 local function injectPlayerStubs(npc)
@@ -91,6 +94,8 @@ local function injectPlayerStubs(npc)
     npc.StripWeapons      = function() end
 end
 
+local stalkers = {} -- [npc] = ply
+
 hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
@@ -100,7 +105,6 @@ local function isInViewCone(ply, target)
         return false
     end
 
-    -- 1. 获取目标位置：如果传入的是实体，则使用实体的位置；否则假定传入的是Vector
     local targetPos
     if IsValid(target) then
         targetPos = target:WorldSpaceCenter()
@@ -110,107 +114,142 @@ local function isInViewCone(ply, target)
         return false
     end
 
-    -- 2. 获取玩家的眼睛位置和朝向
     local eyePos = ply:EyePos()
-    local aimVector = ply:GetAimVector() -- 获取玩家瞄准方向的单位向量[reference:1]
-    local fov = ply:GetFOV()             -- 获取玩家的视野角度（FOV）[reference:2]
+    local aimVector = ply:GetAimVector()
+    local fov = ply:GetFOV()
 
-    -- 3. 计算从玩家眼睛到目标的方向向量
     local toTarget = (targetPos - eyePos):GetNormalized()
-
-    -- 4. 计算瞄准方向与到目标方向的夹角（以度为单位）
     local angle = math.deg(math.acos(aimVector:Dot(toTarget)))
 
-    -- 5. 判断该夹角是否小于等于视野角度的一半
-    -- 注意：FOV通常指整个视野的角度范围（如90度），因此视野锥的半角为 FOV/2
     return angle <= fov * 0.7
 end
 
+local function shouldStalk(npc, ply, distSqr)
+    if not ply:Alive() then return false end
+    if not npc:Visible(ply) then return false end
+    if isInViewCone(ply, npc) then return false end
+
+    if distSqr then
+        if distSqr > STALKER_THRESHOLD_SQR then return false end
+    end
+
+    return true
+end
+
 local function clearNPC(npc)
-    npc.bsmod_vision_lost_start = nil
+    if not IsValid(npc) then return end
+
     npc:Release()
     if npc:GetCurrentSchedule() == SCHED_FORCED_GO_RUN then
-        -- npc:ClearSchedule()
         npc:SetSchedule(SCHED_FAIL)
+    end
+
+    npc._stalking_fail_start = nil
+    npc._km_fail_count = nil
+    npc._cooldown = CurTime() + COOLDOWN_DURATION
+end
+
+-- ======================
+-- 阶段1：扫描新目标
+-- ======================
+local function ScanForStalkers()
+    for _, ply in ipairs(player.GetAll()) do
+        if not IsValid(ply) or not ply:Alive() then continue end
+        local npcs = ents.FindInSphere(ply:GetPos(), STALKER_THRESHOLD)
+        for _, npc in ipairs(npcs) do
+            if not IsValid(npc) or not npc:IsNPC() then continue end
+
+            if stalkers[npc] then continue end
+
+            if npc._cooldown then
+                if CurTime() < npc._cooldown then
+                    continue            -- 还在冷却
+                else
+                    npc._cooldown = nil -- 冷却过期
+                end
+            end
+
+            if not shouldStalk(npc, ply, nil) then continue end
+
+            if not npc._stubs_injected then
+                npc._stubs_injected = true
+                injectPlayerStubs(npc)
+            end
+
+            npc:Control()
+
+            stalkers[npc] = ply
+        end
     end
 end
 
-hook.Add("Tick", "NPC_KillMove_Replace", function()
-    for _, ply in ipairs(player.GetAll()) do
-        if not ply:Alive() then continue end
-
-        local npcs = ents.FindInSphere(ply:GetPos(), STALKER_THRESHOLD)
-        for _, npc in ipairs(npcs) do
-            if not npc:IsNPC() then continue end
-
-            if not npc._stubs_injected then
-                injectPlayerStubs(npc)
-                npc._stubs_injected = true
-            end
-
-            if isInViewCone(ply, npc) then continue end
-            if not npc:Visible(ply) then continue end
-
-            if not stalkers[npc] then
-                stalkers[npc] = ply
-                npc:Control()
-            end
-        end
-    end
-
+-- ======================
+-- 阶段2：维护现有跟踪者
+-- ======================
+local function MaintainStalkers()
     local activeStalkers = {}
-    local kmCandidates   = {}
+    local kmCandidates   = {} -- [npc] = ply
 
     for npc, ply in pairs(stalkers) do
-        if not IsValid(npc) then
-            continue
-        end
-        if not IsValid(ply) then
+        if not IsValid(npc) or not IsValid(ply) then
             clearNPC(npc)
             continue
         end
 
         local distSqr = npc:GetPos():DistToSqr(ply:GetPos())
 
-        if not ply:Alive() or distSqr > STALKER_THRESHOLD_SQR then
-            clearNPC(npc)
-            continue
-        end
-
-        local condition_ok = (not isInViewCone(ply, npc)) and npc:Visible(ply)
-        if not condition_ok then
-            if not npc.bsmod_vision_lost_start then
-                npc.bsmod_vision_lost_start = CurTime() -- 开始计时
+        local ok = shouldStalk(npc, ply, distSqr)
+        if not ok then
+            if not npc._stalking_fail_start then
+                npc._stalking_fail_start = CurTime()
             end
 
-            if CurTime() - npc.bsmod_vision_lost_start > 0.3 then -- 超时，真的放弃
+            if CurTime() - npc._stalking_fail_start > STALKING_FAILURE_TOLERANCE then
                 clearNPC(npc)
                 continue
             end
         else
-            npc.bsmod_vision_lost_start = nil -- 条件恢复，清零计时
+            npc._stalking_fail_start = nil
         end
 
         npc:SetLastPosition(ply:GetPos() - ply:GetForward() * 50)
         npc:SetSchedule(SCHED_FORCED_GO_RUN, MY_FUCKING_UNIQUE_PASSWORD)
 
-        -- local mul = 1.25
-        -- local lastMoveTime = npc:GetInternalVariable("m_flTimeLastMovement") or 1
-        -- npc:SetSaveValue("m_flTimeLastMovement", lastMoveTime * mul)
-
         if distSqr < KM_THRESHOLD_SQR and not npc.inKillMove then
-            table.insert(kmCandidates, npc)
+            kmCandidates[npc] = ply
         end
         activeStalkers[npc] = ply
     end
 
-    for _, npc in ipairs(kmCandidates) do
+    return activeStalkers, kmCandidates
+end
+
+-- ======================
+-- 阶段3：处理处决候选
+-- ======================
+local function FinalizeStalkers(activeStalkers, kmCandidates)
+    for npc, ply in pairs(kmCandidates) do
         local ok = KMCheck(npc)
         if ok then
             clearNPC(npc)
             activeStalkers[npc] = nil
+        else
+            npc._km_fail_count = (npc._km_fail_count or 0) + 1
+            if npc._km_fail_count >= 20 then
+                clearNPC(npc)
+                activeStalkers[npc] = nil
+            end
         end
     end
 
     stalkers = activeStalkers
+end
+
+-- ======================
+-- 主循环
+-- ======================
+hook.Add("Tick", "NPC_KillMove_Replace", function()
+    ScanForStalkers()
+    local activeStalkers, kmCandidates = MaintainStalkers()
+    FinalizeStalkers(activeStalkers, kmCandidates)
 end)

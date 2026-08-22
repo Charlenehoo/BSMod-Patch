@@ -127,8 +127,11 @@ end)
 local function shouldStalk(npc, ply, distSqr)
     if not ply:Alive() then return false end
     if not npc:Visible(ply) then return false end
-    if (not npc:HasCondition(COND.BEHIND_ENEMY)) or
-        npc:HasCondition(COND.ENEMY_FACING_ME) then
+
+    if not npc:HasCondition(COND.BEHIND_ENEMY) then
+        return false
+    end
+    if npc:HasCondition(COND.ENEMY_FACING_ME) then
         return false
     end
 

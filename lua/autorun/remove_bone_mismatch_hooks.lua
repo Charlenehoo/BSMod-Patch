@@ -2,7 +2,7 @@ local originalHookAdd = hook.Add
 local blackList = {
     ["BSModCreateEntityRagdoll"] = true,
     ["BSModCreateClientsideRagdoll"] = true,
-    ["BSModKMRagdoll"] = true,
+    -- ["BSModKMRagdoll"] = true,
 }
 
 hook.Add = function(eventName, identifier, func)

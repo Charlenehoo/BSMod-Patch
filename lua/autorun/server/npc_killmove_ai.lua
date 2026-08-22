@@ -100,34 +100,37 @@ hook.Add("EntityRemoved", "NPC_ReplaceCleanup", function(ent)
     stalkers[ent] = nil
 end)
 
-local function isInViewCone(ply, target)
-    if not IsValid(ply) then
-        return false
-    end
+-- local function isInViewCone(ply, target)
+--     if not IsValid(ply) then
+--         return false
+--     end
 
-    local targetPos
-    if IsValid(target) then
-        targetPos = target:WorldSpaceCenter()
-    elseif type(target) == "Vector" then
-        targetPos = target
-    else
-        return false
-    end
+--     local targetPos
+--     if IsValid(target) then
+--         targetPos = target:WorldSpaceCenter()
+--     elseif type(target) == "Vector" then
+--         targetPos = target
+--     else
+--         return false
+--     end
 
-    local eyePos = ply:EyePos()
-    local aimVector = ply:GetAimVector()
-    local fov = ply:GetFOV()
+--     local eyePos = ply:EyePos()
+--     local aimVector = ply:GetAimVector()
+--     local fov = ply:GetFOV()
 
-    local toTarget = (targetPos - eyePos):GetNormalized()
-    local angle = math.deg(math.acos(aimVector:Dot(toTarget)))
+--     local toTarget = (targetPos - eyePos):GetNormalized()
+--     local angle = math.deg(math.acos(aimVector:Dot(toTarget)))
 
-    return angle <= fov * 0.7
-end
+--     return angle <= fov * 0.7
+-- end
 
 local function shouldStalk(npc, ply, distSqr)
     if not ply:Alive() then return false end
     if not npc:Visible(ply) then return false end
-    if isInViewCone(ply, npc) then return false end
+    if (not npc:HasCondition(COND.BEHIND_ENEMY)) or
+        npc:HasCondition(COND.ENEMY_FACING_ME) then
+        return false
+    end
 
     if distSqr then
         if distSqr > STALKER_THRESHOLD_SQR then return false end
